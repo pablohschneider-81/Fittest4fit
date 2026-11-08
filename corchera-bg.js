@@ -14,7 +14,7 @@ const findStage = () => stage || (stage = host.dataset.after ? document.querySel
 (() => {
   const st = document.createElement('style');
   st.textContent = `#corcheraBg{position:fixed;inset:0;z-index:-1;pointer-events:none;opacity:0;transition:opacity .9s ease}
-#corcheraBg.on{opacity:1}#corcheraBg canvas{width:100%;height:100%;display:block}`;
+#corcheraBg.on{opacity:1}\nhtml.corchera-on *{-webkit-backdrop-filter:none!important;backdrop-filter:none!important}\nhtml.corchera-on nav.scrolled,html.corchera-on .f4f-nav.scrolled{background:rgba(4,16,31,.97)!important}#corcheraBg canvas{width:100%;height:100%;display:block}`;
   document.head.appendChild(st);
   // El fondo de la página pasa al <html>; todo lo que envuelve al contenido queda
   // transparente para que el canvas (z-index -1) se vea detrás.
@@ -49,8 +49,12 @@ const findStage = () => stage || (stage = host.dataset.after ? document.querySel
   mo.observe(document.body, { childList:true, subtree:true }); setTimeout(() => mo.disconnect(), 12000);
 })();
 const reduce = matchMedia('(prefers-reduced-motion: reduce)').matches;
-const renderer = new THREE.WebGLRenderer({ antialias:true, alpha:true, powerPreference:'high-performance' });
-renderer.setPixelRatio(Math.min(devicePixelRatio, 1.75));
+// Presupuesto de rendimiento: en móvil o equipos modestos se dibuja a menos resolución y menos fps.
+const SMALL = Math.min(innerWidth, innerHeight) < 768;
+const LOW = SMALL || (navigator.hardwareConcurrency || 8) <= 4 || (navigator.deviceMemory || 8) <= 4;
+const renderer = new THREE.WebGLRenderer({ antialias:!LOW, alpha:true, powerPreference: LOW ? 'low-power' : 'high-performance' });
+// Es un fondo detrás de un velo al 80 %: en móvil se dibuja a 0,75x y el navegador lo escala.
+renderer.setPixelRatio(LOW ? 0.75 : Math.min(devicePixelRatio, 1.25));
 renderer.toneMapping = THREE.ACESFilmicToneMapping; renderer.toneMappingExposure = 0.85;
 renderer.setClearColor(0x000000, 0);
 host.appendChild(renderer.domElement);
@@ -80,9 +84,9 @@ const rimProfile = (() => {
   pts.push(pts[0].clone());
   return pts;
 })();
-const rimGeo = new THREE.LatheGeometry(rimProfile, 128);
+const rimGeo = new THREE.LatheGeometry(rimProfile, LOW ? 32 : 64);
 const vanes = [0,1,2,3].map(k => {
-  const g = new RoundedBoxGeometry(RI - 0.1, HH*1.5, 0.028, 3, 0.011);
+  const g = new RoundedBoxGeometry(RI - 0.1, HH*1.5, 0.028, LOW ? 1 : 2, 0.011);
   g.translate(0.1 + (RI-0.1)/2, 0, 0); g.rotateY(k*Math.PI/2); return g;
 });
 const nonIdx = g => g.index ? g.toNonIndexed() : g;
@@ -95,19 +99,19 @@ const holePath = (r, a, rad) => { const h = new THREE.Path(); h.absarc(Math.cos(
 holePath(0, 0, 0.1);
 for (let k = 0; k < 8; k++) holePath(0.25, k*Math.PI/4 + Math.PI/8, 0.042);
 for (let k = 0; k < 12; k++) holePath(0.36, k*Math.PI/6 + Math.PI/12, 0.026);
-const plateGeo = new THREE.ExtrudeGeometry(plateShape, { depth:PT, curveSegments:40, bevelEnabled:true, bevelThickness:0.005, bevelSize:0.004, bevelSegments:3 });
+const plateGeo = new THREE.ExtrudeGeometry(plateShape, { depth:PT, curveSegments: LOW ? 12 : 24, bevelEnabled:!LOW, bevelThickness:0.005, bevelSize:0.004, bevelSegments:1 });
 plateGeo.rotateX(-Math.PI/2); plateGeo.translate(0, HH*0.62 - PT/2, 0);
 
-const plastic = new THREE.MeshPhysicalMaterial({ color:0xffffff, roughness:0.4, clearcoat:0.5, clearcoatRoughness:0.35, side:THREE.DoubleSide });
+const plastic = new THREE.MeshStandardMaterial({ color:0xffffff, roughness:0.38, metalness:0, side:THREE.DoubleSide });
 const plateMat = plastic;
-const hubGeo = new THREE.CapsuleGeometry(0.11, 0.18, 10, 40);
-const hubMat = new THREE.MeshPhysicalMaterial({ color:0xf4f7fb, roughness:0.3, clearcoat:0.7 });
+const hubGeo = new THREE.CapsuleGeometry(0.11, 0.18, 4, 12);
+const hubMat = new THREE.MeshStandardMaterial({ color:0xf4f7fb, roughness:0.3 });
 
 // Cable (cuerda blanca)
-const coreGeo = new THREE.CylinderGeometry(0.035, 0.035, 1, 20, 1, true);
+const coreGeo = new THREE.CylinderGeometry(0.035, 0.035, 1, 8, 1, true);
 const coreMat = new THREE.MeshStandardMaterial({ color:0xd9dee6, roughness:0.7 });
 
-const N = 60; // flotadores casi juntos, como una corchera real
+const N = LOW ? 44 : 60; // flotadores casi juntos, como una corchera real
 // Patrón de corchera real: tramos rojos en ambos extremos, bloques alternados en el centro
 const isRed = i => { const s = i/(N-1); if (s < 0.12 || s > 0.88) return true; return Math.floor((i - Math.ceil(N*0.12))/3) % 2 === 1; };
 const RED = new THREE.Color('#E4002B'), WHITE = new THREE.Color('#F4F7FB');
@@ -167,24 +171,29 @@ let on = false;
 function checkOn() {
   const st = findStage();
   const now = !st || st.getBoundingClientRect().bottom < innerHeight*0.5;
-  if (now !== on) { on = now; host.classList.toggle('on', on); }
+  if (now !== on) { on = now; host.classList.toggle('on', on); document.documentElement.classList.toggle('corchera-on', on); }
 }
 addEventListener('scroll', checkOn, { passive:true }); checkOn();
 
 let mx = 0, my = 0;
 addEventListener('pointermove', e => { mx = e.clientX/innerWidth - 0.5; my = e.clientY/innerHeight - 0.5; }, { passive:true });
 
-let t = 0, last = performance.now();
+// Bucle con tope de fps: rápido mientras se hace scroll, lento en reposo, parado si la pestaña no se ve.
+let t = 0, last = performance.now(), lastDraw = 0, lastScroll = 0;
+addEventListener('scroll', () => { lastScroll = performance.now(); }, { passive:true });
 function tick(now) {
-  const dt = Math.min(0.05, (now - last)/1000); last = now;
-  if (on && !window.__corcheraPause) {
-    if (!reduce) t += dt*0.8;
-    const tt = t + (reduce ? 0 : scrollY*0.0025);
-    scene.rotation.y += ((mx*0.1) - scene.rotation.y)*0.04;
-    scene.rotation.x += ((my*0.05) - scene.rotation.x)*0.04;
-    layout(tt); renderer.render(scene, camera);
-  }
   requestAnimationFrame(tick);
+  if (!on || document.hidden || window.__corcheraPause) { last = now; return; }
+  const active = now - lastScroll < 1200;
+  if (LOW && !active) { last = now; return; }   // en móvil, quieta cuando no hay scroll (ahorra batería)
+  const minGap = 1000 / (active ? (LOW ? 30 : 45) : 24);
+  if (now - lastDraw < minGap) return;
+  const dt = Math.min(0.1, (now - last)/1000); last = now; lastDraw = now;
+  if (!reduce) t += dt*0.8;
+  const tt = t + (reduce ? 0 : scrollY*0.0025);
+  scene.rotation.y += ((mx*0.1) - scene.rotation.y)*0.08;
+  scene.rotation.x += ((my*0.05) - scene.rotation.x)*0.08;
+  layout(tt); renderer.render(scene, camera);
 }
 layout(0); renderer.render(scene, camera);
 requestAnimationFrame(tick);

@@ -69,7 +69,11 @@
   }
   function loadMetricool() {
     if (loaded.metricool) return; loaded.metricool = true;
-    var img = new Image(); img.alt = ''; img.src = 'https://tracker.metricool.com/c3po.jpg?hash=' + METRICOOL_HASH;
+    // Script oficial de Metricool (be.js): envía URL, referencia y acción además del hash.
+    var s = document.createElement('script'); s.async = true;
+    s.src = 'https://tracker.metricool.com/resources/be.js';
+    s.onload = function () { try { window.beTracker && window.beTracker.t({ hash: METRICOOL_HASH }); } catch (e) {} };
+    document.head.appendChild(s);
   }
 
   var prefs = null;
